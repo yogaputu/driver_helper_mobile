@@ -34,8 +34,11 @@ final class AppSession {
     }
 
     void saveLogin(JSONObject data) {
+        String token = data.isNull("token") ? "" : data.optString("token", "").trim();
+        if (!validToken(token)) throw new IllegalArgumentException("Token login belum valid dari server. Silakan coba lagi setelah API diperbarui.");
+        synchronized (AppSession.class) {
         preferences.edit()
-                .putString(KEY_TOKEN, data.optString("token"))
+                .putString(KEY_TOKEN, token)
                 .putString(KEY_NAME, first(data, "nama_user", "nama", "name"))
                 .putString(KEY_EMAIL, first(data, "user_email", "email", "username"))
                 .putString(KEY_ROLE, data.optString("role"))
@@ -44,6 +47,7 @@ final class AppSession {
                 // A different authenticated account must never inherit an old trip.
                 .remove(KEY_ACTIVE_TRIP_ID)
                 .apply();
+        }
     }
 
     void updateProfile(JSONObject profile) {
@@ -61,11 +65,27 @@ final class AppSession {
     String email() { return preferences.getString(KEY_EMAIL, ""); }
     String role() { return preferences.getString(KEY_ROLE, ""); }
     boolean isDriver() { return "DRIVER".equalsIgnoreCase(role()) || preferences.getInt(KEY_DRIVER_ID, 0) > 0; }
-    boolean isLoggedIn() { return !token().trim().isEmpty(); }
+    boolean isLoggedIn() { return validToken(token()); }
+
+    static boolean validToken(String token) {
+        return token != null && !token.trim().isEmpty()
+                && !"null".equalsIgnoreCase(token.trim()) && !"undefined".equalsIgnoreCase(token.trim());
+    }
+
+    static boolean shouldExpireToken(String current, String rejected) {
+        return validToken(current) && current.equals(rejected);
+    }
 
     int activeTripId() { return preferences.getInt(KEY_ACTIVE_TRIP_ID, 0); }
     void setActiveTripId(int tripId) { preferences.edit().putInt(KEY_ACTIVE_TRIP_ID, tripId).apply(); }
     void clearActiveTripId() { preferences.edit().remove(KEY_ACTIVE_TRIP_ID).apply(); }
+
+    // Keep the stable owner identity: a 401 must not erase its offline outbox.
+    void expireAuthentication(String rejectedToken) {
+        synchronized (AppSession.class) {
+            if (shouldExpireToken(token(), rejectedToken)) preferences.edit().remove(KEY_TOKEN).apply();
+        }
+    }
 
     /**
      * A stable, non-secret owner tag lets offline records survive a process

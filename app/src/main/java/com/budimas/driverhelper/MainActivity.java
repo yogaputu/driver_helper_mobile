@@ -153,10 +153,11 @@ public class MainActivity extends ComponentActivity {
                 try {
                     JSONObject response = api.login(userIdentity, userPassword);
                     JSONObject data = response.optJSONObject("data");
-                    if (data == null || data.optString("token").isEmpty()) {
+                    if (data == null || data.isNull("token") || !AppSession.validToken(data.optString("token", ""))) {
                         throw new Exception("Token sesi tidak diterima dari server.");
                     }
                     session.saveLogin(data);
+                    FleetSyncWorker.schedule(this);
                     runOnUiThread(this::loadTrips);
                 } catch (Exception error) {
                     runOnUiThread(() -> {
@@ -181,7 +182,7 @@ public class MainActivity extends ComponentActivity {
                     showDashboard(response);
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> showDashboardError(messageOf(error)));
+                runOnUiThread(() -> showDashboardError(error));
             }
         });
     }
@@ -197,7 +198,23 @@ public class MainActivity extends ComponentActivity {
         page.addView(loading, matchWidth());
     }
 
-    private void showDashboardError(String message) {
+    private void showDashboardError(Exception error) {
+        if (FleetApiClient.isUnauthorized(error)) {
+            // A late 401 from an older request must not erase a newer login.
+            if (session.isLoggedIn()) { loadTrips(); return; }
+            LocationForegroundService.stop(this);
+            LinearLayout page = beginPage();
+            page.addView(brandHeader("BUDIMAS", "DRIVER HELPER", "SESI LOGIN"));
+            LinearLayout notice = accentCard(color(R.color.orange));
+            notice.addView(title("Silakan masuk ulang", 24), withTop(6));
+            notice.addView(body("Sesi login sudah berakhir. Data offline belum dihapus dan akan disinkronkan setelah akun yang sama masuk kembali.", 15), withTop(8));
+            page.addView(notice, withTop(20));
+            Button login = primaryButton("Masuk Ulang");
+            login.setOnClickListener(view -> showLogin());
+            page.addView(login, withTop(20));
+            return;
+        }
+        String message = messageOf(error);
         LinearLayout page = beginPage();
         page.addView(topBar("Operasional Armada", false));
         addSpace(page, 24);
@@ -284,7 +301,7 @@ public class MainActivity extends ComponentActivity {
             try {
                 JSONArray assignments = FleetApiClient.array(api.loadingAssignments(), "data");
                 runOnUiThread(() -> showLoadingAssignments(assignments));
-            } catch (Exception error) { runOnUiThread(() -> showDashboardError(messageOf(error))); }
+            } catch (Exception error) { runOnUiThread(() -> showDashboardError(error)); }
         });
     }
 
@@ -327,7 +344,7 @@ public class MainActivity extends ComponentActivity {
             try {
                 JSONArray rows = FleetApiClient.array(api.readyToLoad(selection), "data");
                 runOnUiThread(() -> showReadyGoods(selection, rows));
-            } catch (Exception error) { runOnUiThread(() -> showDashboardError(messageOf(error))); }
+            } catch (Exception error) { runOnUiThread(() -> showDashboardError(error)); }
         });
     }
 
@@ -698,7 +715,7 @@ public class MainActivity extends ComponentActivity {
         String pallet = firstValue(item, "", "no_pallet", "pallet_code", "kode_pallet");
 
         card.addView(title(heading, 18));
-        if (item.has("stok_ready")) card.addView(body("Stok Ready Gudang: " + firstValue(item, "0", "stok_ready") + " PCS", 13), withTop(4));
+        if (item.has("stok_efektif") || item.has("stok_ready")) card.addView(body("Stok Efektif Gudang: " + firstValue(item, "0", "stok_efektif", "stok_ready") + " PCS", 13), withTop(4));
         if (!uomQuantity.isEmpty()) card.addView(body("Rencana UOM: " + uomQuantity, 15), withTop(6));
         if (!Double.isNaN(plannedPcs)) card.addView(body("Rencana: " + formatQuantity(plannedPcs) + " PCS", 15), withTop(4));
         if (!batch.isEmpty() || !pallet.isEmpty()) {
@@ -1248,7 +1265,7 @@ public class MainActivity extends ComponentActivity {
         double uomLevel = optionalNumberValue(item, "uom_level", "level_uom", "conversion_level");
         double plannedUomValue = optionalNumberValue(item, "planned_qty_uom", "qty_uom_value", "quantity_uom");
         card.addView(title(code.isEmpty() ? name : code + " · " + name, 18));
-        if (item.has("stok_ready")) card.addView(body("Stok Ready Gudang: " + firstValue(item, "0", "stok_ready") + " PCS", 13), withTop(4));
+        if (item.has("stok_efektif") || item.has("stok_ready")) card.addView(body("Stok Efektif Gudang: " + firstValue(item, "0", "stok_efektif", "stok_ready") + " PCS", 13), withTop(4));
         if (!plannedUom.isEmpty()) card.addView(body("Rencana UOM: " + plannedUom, 14), withTop(5));
         if (!Double.isNaN(plannedPcs)) card.addView(body("Rencana PCS: " + formatQuantity(plannedPcs), 14), withTop(4));
 

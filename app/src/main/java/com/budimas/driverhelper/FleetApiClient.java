@@ -30,7 +30,12 @@ final class FleetApiClient {
         // through its username field.
         body.put("username", identity.trim());
         body.put("password", password);
-        return request("POST", "helper-driver/login", body, false);
+        JSONObject response = request("POST", "helper-driver/login", body, false);
+        JSONObject data = response.optJSONObject("data");
+        if (data == null || data.isNull("token") || !AppSession.validToken(data.optString("token", ""))) {
+            throw new ApiException("Server belum menerbitkan token login yang valid. Login tidak disimpan; hubungi admin untuk memperbarui API.", 502);
+        }
+        return response;
     }
 
     JSONObject trips() throws Exception {
@@ -167,31 +172,75 @@ final class FleetApiClient {
         return status == 0 || status == 408 || status == 425 || status == 429 || status >= 500;
     }
 
+    static boolean isUnauthorized(Exception error) {
+        return error instanceof ApiException && ((ApiException) error).status == 401;
+    }
+
+    static JSONObject parseResponse(int status, String payload, boolean authenticated) throws ApiException {
+        // Authentication is determined by HTTP status, even for nginx/plaintext
+        // error pages. Never turn an expired session into a JSON parse failure.
+        if (status == 401) {
+            throw new ApiException(authenticated
+                    ? "Sesi login sudah berakhir. Silakan masuk ulang; data offline tetap tersimpan."
+                    : "Identitas akun atau password tidak sesuai.", status);
+        }
+        JSONObject response = null;
+        String clean = payload == null ? "" : payload.trim();
+        try {
+            if (clean.startsWith("{")) response = new JSONObject(clean);
+        } catch (Exception ignored) {
+            // Error bodies may be HTML, text or truncated JSON. Do not echo
+            // them: they can contain proxy/server internals or credentials.
+        }
+        if (status < 200 || status >= 300) {
+            String fallback = status == 403 ? "Akun tidak memiliki akses ke fitur ini."
+                    : status >= 500 ? "Server sedang bermasalah. Coba lagi beberapa saat."
+                    : "Permintaan ke server gagal (HTTP " + status + ").";
+            throw new ApiException(response == null ? fallback : response.optString("message", fallback), status);
+        }
+        if (clean.isEmpty()) return new JSONObject();
+        if (response == null) throw new ApiException("Respons server belum dapat dibaca. Muat ulang sebelum mengulangi input.", status);
+        if ("ERROR".equalsIgnoreCase(response.optString("status"))
+                || (response.has("success") && !response.optBoolean("success", true))) {
+            throw new ApiException(response.optString("message", "Permintaan ke server gagal."), status);
+        }
+        return response;
+    }
+
     private JSONObject request(String method, String path, JSONObject body, boolean authenticated) throws Exception {
+        final String requestToken = session.token();
+        if (authenticated && !AppSession.validToken(requestToken)) {
+            throw new ApiException("Sesi login sudah berakhir. Silakan masuk ulang; data offline tetap tersimpan.", 401);
+        }
         if (!BuildConfig.ALLOW_CLEARTEXT && BuildConfig.API_BASE_URL.toLowerCase().startsWith("http://")) {
             throw new ApiException("Rilis produksi hanya dapat terhubung ke API HTTPS.", 0);
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint(path)).openConnection();
-        connection.setRequestMethod(method);
-        connection.setConnectTimeout(TIMEOUT_MS);
-        connection.setReadTimeout(TIMEOUT_MS);
-        connection.setRequestProperty("Accept", "application/json");
-        if (authenticated) connection.setRequestProperty("Authorization", "Bearer " + session.token());
-        if (body != null) {
-            connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            try (OutputStream stream = connection.getOutputStream()) {
-                stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        try {
+            connection.setRequestMethod(method);
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setRequestProperty("Accept", "application/json");
+            if (authenticated) connection.setRequestProperty("Authorization", "Bearer " + requestToken);
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream stream = connection.getOutputStream()) {
+                    stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
             }
+            int status = connection.getResponseCode();
+            InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            String payload = read(source);
+            try {
+                return parseResponse(status, payload, authenticated);
+            } catch (ApiException error) {
+                if (authenticated && isUnauthorized(error)) session.expireAuthentication(requestToken);
+                throw error;
+            }
+        } finally {
+            connection.disconnect();
         }
-        int status = connection.getResponseCode();
-        InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-        String payload = read(source);
-        JSONObject response = payload.isBlank() ? new JSONObject() : new JSONObject(payload);
-        if (status >= 400 || "ERROR".equalsIgnoreCase(response.optString("status"))) {
-            throw new ApiException(response.optString("message", "Permintaan ke server gagal."), status);
-        }
-        return response;
     }
 
     private String endpoint(String path) {

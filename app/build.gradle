@@ -18,8 +18,8 @@ android {
         applicationId "com.budimas.driverhelper"
         minSdk 23
         targetSdk 35
-        versionCode 10
-        versionName "0.4.6"
+        versionCode 12
+        versionName "0.4.8"
     }
 
     buildFeatures {
@@ -64,6 +64,8 @@ android {
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20250517"
     implementation "androidx.core:core:1.13.1"
     implementation "androidx.activity:activity:1.9.3"
     // Keeps the Activity Result APIs used by QR and proof-photo capture

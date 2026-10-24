@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.budimas.driverhelper.FleetApiResponseTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-10-22T04:34:47" hostname="192.168.0.102" time="0.007">
+  <properties/>
+  <testcase name="businessErrorsRemainActionableWithoutRepeatingInput" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.004"/>
+  <testcase name="nullLikeTokensCannotBecomeLoggedInSessions" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="plainProxyErrorDoesNotLeakInternalBodyAndCanRetry" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="rateLimitAndConnectivityMayRetryButAuthCannot" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="normalJsonAndEmptySuccessRemainSupported" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="forbiddenPreservesPermissionErrorWithoutLoggingOut" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="invalidSuccessfulResponseCannotTriggerBlindPostRetry" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="wrongLoginPasswordIsNotCalledAnExpiredSession" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="unauthorizedPlaintextHtmlJsonAndEmptyAllRequireLogin" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.0"/>
+  <testcase name="stale401CannotEraseNewerLogin" classname="com.budimas.driverhelper.FleetApiResponseTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

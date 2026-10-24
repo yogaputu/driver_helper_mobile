@@ -67,6 +67,13 @@ public final class FleetSyncWorker extends Worker {
                 api.sendQueuedPost(row.route, new JSONObject(row.payload));
                 queue.delete(row.id);
             } catch (Exception error) {
+                if (FleetApiClient.isUnauthorized(error)) {
+                    // Pause, do not delete/reclassify the unsent record. Login
+                    // by the same owner schedules a new synchronization run.
+                    if (session.isLoggedIn()) return Result.retry(); // newer login survived a stale 401
+                    LocationForegroundService.stop(getApplicationContext());
+                    return Result.success();
+                }
                 if (FleetApiClient.isRetryable(error)) {
                     queue.markRetry(row.id, error.getMessage());
                     return Result.retry();

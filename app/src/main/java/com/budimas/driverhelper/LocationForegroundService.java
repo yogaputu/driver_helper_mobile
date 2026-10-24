@@ -142,6 +142,11 @@ public class LocationForegroundService extends Service {
             try {
                 api.sendLocationPayload(locationTripId, payload);
             } catch (Exception error) {
+                if (FleetApiClient.isUnauthorized(error)) {
+                    if (session.isLoggedIn()) return; // next tick uses the newer session
+                    stopTracking(false);
+                    return;
+                }
                 // Preserve the exact observed point, then let WorkManager
                 // retry it when the connection returns.
                 if (FleetApiClient.isRetryable(error)) {
