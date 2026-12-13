@@ -23,7 +23,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -56,6 +55,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends ComponentActivity {
+    private final android.os.Handler pushHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pushRefresh = new Runnable() { @Override public void run() { PushRegistration.foreground(MainActivity.this); pushHandler.postDelayed(this,15000); } };
+    @Override protected void onResume() { super.onResume(); pushHandler.removeCallbacks(pushRefresh); pushHandler.post(pushRefresh); }
+    @Override protected void onPause() { pushHandler.removeCallbacks(pushRefresh); super.onPause(); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); }
     private static final int REQUEST_LOCATION = 301;
     private static final int REQUEST_NOTIFICATIONS = 302;
     private static final int REQUEST_CAMERA = 303;
@@ -98,6 +102,13 @@ public class MainActivity extends ComponentActivity {
         );
         container = new FrameLayout(this);
         container.setBackgroundColor(color(R.color.app_background));
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(container, (view, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                            | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
         setContentView(container);
         requestInitialPermissions();
         if (session.isLoggedIn()) {
@@ -231,13 +242,11 @@ public class MainActivity extends ComponentActivity {
     private void showDashboard(JSONObject response) {
         LinearLayout page = beginPage();
         page.addView(topBar("Operasional Armada", false));
-        addSpace(page, 22);
+        addSpace(page, 16);
 
-        LinearLayout profile = heroCard(color(R.color.blue));
-        profile.addView(label("SELAMAT DATANG KEMBALI", 11, color(R.color.cyan), Typeface.BOLD));
-        profile.addView(title(session.name(), 24), withTop(6));
+        LinearLayout profile = card();
+        profile.addView(title(session.name(), 20));
         String role = session.isDriver() ? "DRIVER" : "HELPER";
-        profile.addView(body("Pantau tugas yang sedang aktif dan selesaikan setiap tahap pengiriman dengan bukti yang lengkap.", 14), withTop(7));
         TextView roleView = chip(role + "  ·  " + (session.email().isEmpty() ? "Akun Budimas" : session.email()), color(R.color.cyan));
         profile.addView(roleView, withTop(13));
         page.addView(profile, matchWidth());
@@ -263,14 +272,12 @@ public class MainActivity extends ComponentActivity {
         LinearLayout section = horizontal();
         LinearLayout sectionText = new LinearLayout(this);
         sectionText.setOrientation(LinearLayout.VERTICAL);
-        sectionText.addView(label("TUGAS AKTIF", 11, color(R.color.cyan), Typeface.BOLD));
         sectionText.addView(title("Perjalanan Saya", 22), withTop(2));
         section.addView(sectionText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button refresh = secondaryButton("Muat Ulang");
         refresh.setOnClickListener(view -> loadTrips());
         section.addView(refresh);
         page.addView(section, withTop(24));
-        page.addView(body("Manifest hanya tampil bila Anda tercatat sebagai Driver atau Helper penugasan.", 14), withTop(6));
 
         JSONArray trips = FleetApiClient.array(response, "data");
         if (trips.length() == 0) {
@@ -386,21 +393,29 @@ public class MainActivity extends ComponentActivity {
     }
 
     private View summaryRow(JSONObject summary) {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.addView(metricRow(
+                metric("Total", summary.optInt("total"), color(R.color.blue)),
+                metric("Siap Jalan", summary.optInt("siap_jalan"), color(R.color.orange))));
+        grid.addView(metricRow(
+                metric("Berangkat", summary.optInt("berangkat"), color(R.color.green)),
+                metric("Selesai", summary.optInt("selesai"), color(R.color.text_secondary))), withTop(8));
+        return grid;
+    }
+
+    private LinearLayout metricRow(View first, View second) {
         LinearLayout row = horizontal();
-        row.setPadding(0, 0, dp(6), 0);
-        row.addView(metric("Total", summary.optInt("total"), color(R.color.blue)));
-        row.addView(metric("Siap Jalan", summary.optInt("siap_jalan"), color(R.color.orange)), left(10));
-        row.addView(metric("Berangkat", summary.optInt("berangkat"), color(R.color.green)), left(10));
-        row.addView(metric("Selesai", summary.optInt("selesai"), color(R.color.text_secondary)), left(10));
-        scroll.addView(row);
-        return scroll;
+        row.addView(first, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        params.setMarginStart(dp(8));
+        row.addView(second, params);
+        return row;
     }
 
     private View metric(String caption, int value, int highlight) {
         LinearLayout box = accentCard(highlight);
-        box.setMinimumWidth(dp(124));
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
         box.addView(label(caption.toUpperCase(Locale.ROOT), 11, color(R.color.text_secondary), Typeface.BOLD));
         TextView number = title(String.valueOf(value), 28);
         number.setTextColor(highlight);
@@ -632,7 +647,7 @@ public class MainActivity extends ComponentActivity {
         String totalItem = firstValue(summary, value(trip, "total_item", ""), "total_item", "item_count", "total_items");
         String totalPcs = firstValue(summary, "", "total_qty_pcs", "total_pcs", "qty_pcs");
         StringBuilder totals = new StringBuilder();
-        if (!totalNota.isEmpty()) totals.append(totalNota).append(" nota");
+        if (!totalNota.isEmpty()) totals.append(totalNota).append(" faktur");
         if (!totalItem.isEmpty()) {
             if (totals.length() > 0) totals.append("  |  ");
             totals.append(totalItem).append(" item");
@@ -706,6 +721,7 @@ public class MainActivity extends ComponentActivity {
     private View manifestItemCard(JSONObject item, JSONObject savedItem, int index) {
         LinearLayout card = card();
         String itemId = manifestItemId(item, index);
+        String orderNumber = firstValue(item, "", "no_order");
         String productCode = firstValue(item, "", "kode_barang", "product_code", "kode_produk", "sku");
         String productName = firstValue(item, "Barang " + (index + 1), "nama_barang", "product_name", "nama_produk", "produk", "name");
         String heading = productCode.isEmpty() ? productName : productCode + " · " + productName;
@@ -715,6 +731,9 @@ public class MainActivity extends ComponentActivity {
         String pallet = firstValue(item, "", "no_pallet", "pallet_code", "kode_pallet");
 
         card.addView(title(heading, 18));
+        if (!orderNumber.isEmpty()) {
+            card.addView(body("No. Nota: " + orderNumber, 15), withTop(4));
+        }
         if (item.has("stok_efektif") || item.has("stok_ready")) card.addView(body("Stok Efektif Gudang: " + firstValue(item, "0", "stok_efektif", "stok_ready") + " PCS", 13), withTop(4));
         if (!uomQuantity.isEmpty()) card.addView(body("Rencana UOM: " + uomQuantity, 15), withTop(6));
         if (!Double.isNaN(plannedPcs)) card.addView(body("Rencana: " + formatQuantity(plannedPcs) + " PCS", 15), withTop(4));
@@ -1257,6 +1276,7 @@ public class MainActivity extends ComponentActivity {
         LinearLayout card = card();
         String itemId = firstValue(item, "item-" + index, "stop_item_id", "delivery_stop_item_id", "id", "manifest_detail_id", "detail_id");
         String manifestDetailId = firstValue(item, "", "manifest_detail_id", "id_detail_manifest", "detail_id");
+        String orderNumber = firstValue(item, "", "no_order");
         String code = firstValue(item, "", "kode_barang", "product_code", "kode_produk", "sku");
         String name = firstValue(item, "Barang " + (index + 1), "nama_barang", "product_name", "nama_produk", "produk", "name");
         double plannedPcs = optionalNumberValue(item, "planned_qty_pcs", "qty_pcs", "total_pcs", "quantity_pcs", "qty_base");
@@ -1265,6 +1285,9 @@ public class MainActivity extends ComponentActivity {
         double uomLevel = optionalNumberValue(item, "uom_level", "level_uom", "conversion_level");
         double plannedUomValue = optionalNumberValue(item, "planned_qty_uom", "qty_uom_value", "quantity_uom");
         card.addView(title(code.isEmpty() ? name : code + " · " + name, 18));
+        if (!orderNumber.isEmpty()) {
+            card.addView(body("No. Nota: " + orderNumber, 15), withTop(4));
+        }
         if (item.has("stok_efektif") || item.has("stok_ready")) card.addView(body("Stok Efektif Gudang: " + firstValue(item, "0", "stok_efektif", "stok_ready") + " PCS", 13), withTop(4));
         if (!plannedUom.isEmpty()) card.addView(body("Rencana UOM: " + plannedUom, 14), withTop(5));
         if (!Double.isNaN(plannedPcs)) card.addView(body("Rencana PCS: " + formatQuantity(plannedPcs), 14), withTop(4));
@@ -1969,6 +1992,7 @@ public class MainActivity extends ComponentActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if(requestCode==PushRegistration.PERMISSION_REQUEST){PushRegistration.refresh(this);return;}
         if (requestCode == REQUEST_LOCATION) {
             Runnable next = afterLocationPermission;
             afterLocationPermission = null;
@@ -2011,32 +2035,46 @@ public class MainActivity extends ComponentActivity {
     private View topBar(String heading, Runnable backAction) {
         LinearLayout bar = horizontal();
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, dp(2), 0, dp(10));
         if (backAction != null) {
-            Button backButton = compactButton("‹");
-            backButton.setContentDescription("Kembali");
-            backButton.setOnClickListener(view -> backAction.run());
-            bar.addView(backButton);
+            bar.addView(headerAction(R.drawable.ic_action_back, "Kembali", backAction));
         } else {
             bar.addView(brandMark());
         }
         LinearLayout textBlock = new LinearLayout(this);
         textBlock.setOrientation(LinearLayout.VERTICAL);
         textBlock.addView(label("BUDIMAS · DRIVER HELPER", 10, color(R.color.text_muted), Typeface.BOLD));
-        textBlock.addView(title(heading, 21), withTop(2));
+        textBlock.addView(title(heading, 19), withTop(3));
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         textParams.leftMargin = dp(11);
         bar.addView(textBlock, textParams);
         if (backAction == null) {
-            Button logout = compactButton("Keluar");
-            logout.setOnClickListener(view -> {
+            bar.addView(headerAction(R.drawable.ic_action_bell, "Notifikasi",
+                    () -> PushRegistration.settings(this)));
+            bar.addView(headerAction(R.drawable.ic_action_logout, "Keluar", () -> {
+                PushRegistration.logout(this);
                 LocationForegroundService.stop(this);
                 offlineQueue.clearOwner(session.queueOwner());
                 session.clear();
                 showLogin();
-            });
-            bar.addView(logout);
+            }));
         }
         return bar;
+    }
+
+    private View headerAction(int icon, String description, Runnable action) {
+        android.widget.ImageButton button = new android.widget.ImageButton(this);
+        button.setImageResource(icon);
+        button.setColorFilter(color(R.color.text_primary));
+        button.setContentDescription(description);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(withAlpha(Color.WHITE, 36)),
+                background(color(R.color.surface_light), color(R.color.border), 12), null));
+        button.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(dp(48), dp(48));
+        layout.setMarginStart(dp(6));
+        button.setLayoutParams(layout);
+        return button;
     }
 
     private LinearLayout beginPage() {
@@ -2045,7 +2083,7 @@ public class MainActivity extends ComponentActivity {
         scroll.setClipToPadding(false);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(18), dp(20), dp(36));
+        page.setPadding(dp(16), dp(14), dp(16), dp(28));
         page.setBackgroundColor(color(R.color.app_background));
         scroll.addView(page, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         container.removeAllViews();
@@ -2057,13 +2095,7 @@ public class MainActivity extends ComponentActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(18), dp(18), dp(18));
-        box.setBackground(gradientBackground(
-                color(R.color.surface),
-                color(R.color.surface_light),
-                color(R.color.border),
-                20
-        ));
-        box.setElevation(dp(2));
+        box.setBackground(background(color(R.color.surface), color(R.color.border), 16));
         return box;
     }
 
@@ -2071,13 +2103,8 @@ public class MainActivity extends ComponentActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(18), dp(18), dp(18));
-        box.setBackground(gradientBackground(
-                mixColors(color(R.color.surface), accent, 0.20f),
-                mixColors(color(R.color.surface_light), accent, 0.07f),
-                withAlpha(accent, 132),
-                20
-        ));
-        box.setElevation(dp(2));
+        box.setBackground(background(
+                mixColors(color(R.color.surface), accent, 0.09f), withAlpha(accent, 94), 16));
         return box;
     }
 
@@ -2110,13 +2137,14 @@ public class MainActivity extends ComponentActivity {
         return header;
     }
 
-    private TextView brandMark() {
-        TextView mark = text("B", 21, Color.WHITE, Typeface.BOLD);
-        mark.setGravity(Gravity.CENTER);
-        mark.setMinWidth(dp(46));
-        mark.setMinHeight(dp(46));
-        mark.setPadding(dp(10), dp(8), dp(10), dp(8));
-        mark.setBackground(gradientBackground(color(R.color.blue), color(R.color.blue_deep), Color.TRANSPARENT, 15));
+    private View brandMark() {
+        android.widget.ImageView mark = new android.widget.ImageView(this);
+        mark.setImageResource(R.drawable.budimas_brand_mark);
+        mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        mark.setContentDescription("Budimas");
+        mark.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(52)));
+        mark.setPadding(dp(5), dp(5), dp(5), dp(5));
+        mark.setBackground(background(Color.WHITE, Color.TRANSPARENT, 15));
         return mark;
     }
 
